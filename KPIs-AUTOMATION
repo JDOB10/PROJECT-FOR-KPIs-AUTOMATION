@@ -36,7 +36,7 @@ import pandas as pd
 """
 def upload_file(message: str):
     """Prompt the user to upload a file and return the uploaded file dictionary."""
-    print(f"⬆️  Please upload the file for **{message}**")
+    print(f"  Please upload the file for **{message}**")
     return files.upload()
 
 uploaded_ahorros = upload_file("BANCOLOMBIA AHORROS")
