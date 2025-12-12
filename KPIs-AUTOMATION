@@ -1,0 +1,304 @@
+# ==============================
+# ====== IMPORT LIBRARIES ======
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    IMPORT LIBRARIES
+    ----------------
+    Description: Import necessary libraries for data manipulation and file handling
+    Libraries:
+        - pandas: for dataframes and data analysis
+        - files (from google.colab): to upload/download files in Colab
+        - xlrd: to read older Excel files (.xls)
+    
+-------------------------------------------------------------------------------*/
+"""
+from google.colab import files
+import pandas as pd
+
+# Install xlrd for older Excel files
+!pip install xlrd
+
+
+
+# ==============================
+# == FUNCTION TO UPLOAD FILES ==
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    FUNCTION TO UPLOAD FILES
+    -----------------------
+    Description: This function allows the user to upload files from their computer
+                 in Google Colab. It shows a message indicating which file is being uploaded.
+    Usage: Used for bank account files and main ledger file.
+
+-------------------------------------------------------------------------------*/
+"""
+def upload_file(message: str):
+    """Prompt the user to upload a file and return the uploaded file dictionary."""
+    print(f"⬆️  Please upload the file for **{message}**")
+    return files.upload()
+
+uploaded_ahorros = upload_file("BANCOLOMBIA AHORROS")
+uploaded_corriente = upload_file("BANCOLOMBIA CORRIENTE")
+uploaded_occidente = upload_file("BANCO DE OCCIDENTE")
+uploaded_citibank = upload_file("CITIBANK")
+uploaded_libro = upload_file("LIBRO - FOCUS (main company file)")
+
+
+
+
+# ========================================
+# = FUNCTION TO PROCESS BANCOLMBIA FILES =
+# ========================================
+"""
+/*------------------------------------------------------------------------------
+    PROCESS BANCOLMBOLIA FILES
+    --------------------------
+    Description: Function to process Bancolombia CSV files:
+                 - Convert date column to datetime format
+                 - Convert value column to numeric
+                 - Keep only relevant columns
+                 - Anonymize sensitive information (last digits of account and bank)
+
+-------------------------------------------------------------------------------*/
+
+"""
+def process_bancolombia(file_uploaded, bank_name):
+    """
+    Process a Bancolombia CSV file:
+    - Convert date column to datetime
+    - Convert value column to numeric
+    - Keep only relevant columns
+    """
+    file_name = list(file_uploaded.keys())[0]
+    df = pd.read_csv(file_name, header=None, encoding='utf-8', sep=',')
+    df.columns = [f'col{i+1}' for i in range(9)]
+    
+    # Process date column
+    df['Fecha'] = pd.to_datetime(df['col4'].astype(str).str.zfill(8), format='%d%m%Y', errors='coerce')
+    
+    # Convert values
+    df['Valor'] = pd.to_numeric(df['col6'], errors='coerce')
+    
+    # Extract other useful columns
+    df['Cuenta'] = df['col1'].astype(str).str[:-3] + 'XXX'  # anonymize last 3 digits
+    df['Descripción'] = df['col8'].astype(str)
+    df['Banco'] = bank_name[:-3] + 'XXX'  # anonymize last 3 characters of bank name
+    
+    return df[['Cuenta', 'Fecha', 'Valor', 'Descripción', 'Banco']]
+
+# Process Bancolombia accounts
+df_ahorros = process_bancolombia(uploaded_ahorros, 'BANCOLOMBIA AHORROS')
+df_corriente = process_bancolombia(uploaded_corriente, 'BANCOLOMBIA CORRIENTE')
+
+
+
+# ==============================
+# ==== BANCO DE OCCIDENTE ======
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    BANCO DE OCCIDENTE
+    -----------------
+    Description: Process Banco de Occidente Excel file:
+                 - Read Excel skipping initial header rows
+                 - Fix and anonymize account number
+                 - Format date column
+                 - Convert debit/credit columns to numeric
+                 - Calculate net transaction value with correct sign
+                 - Keep only relevant columns
+   
+-------------------------------------------------------------------------------*/
+"""
+
+file_name_occidente = list(uploaded_occidente.keys())[0]
+df_occidente = pd.read_excel(file_name_occidente, skiprows=27, header=None)
+
+# Add fixed account column and anonymize
+df_occidente['CUENTA'] = '2910153XXX'
+
+# Format date
+df_occidente['FECHA'] = pd.to_datetime(df_occidente[1], errors='coerce').dt.strftime('%Y-%m-%d')
+
+# Convert debit and credit columns to numeric
+for col in [11, 12]:
+    df_occidente[col] = pd.to_numeric(df_occidente[col].astype(str).str.replace(',', '.', regex=False), errors='coerce')
+
+# Compute VALOR with correct sign
+def calculate_value(row):
+    if pd.notnull(row[11]) and row[11] != 0:
+        return round(-abs(row[11]), 2)
+    elif pd.notnull(row[12]) and row[12] != 0:
+        return round(abs(row[12]), 2)
+    else:
+        return None
+
+df_occidente['VALOR'] = df_occidente.apply(calculate_value, axis=1)
+df_occidente['DESCRIPCIÓN'] = df_occidente[4]
+df_occidente['BANCO'] = 'BANCO DE OCCXXX'
+
+df_occidente_clean = df_occidente[['CUENTA', 'FECHA', 'VALOR', 'DESCRIPCIÓN', 'BANCO']]
+
+
+
+# ==============================
+# CITIBANK =====================
+# ==============================
+"""/*------------------------------------------------------------------------------
+    CITIBANK
+    --------
+    Description: Process Citibank Excel file:
+                 - Read Excel skipping initial rows
+                 - Filter rows with valid dates
+                 - Drop unnecessary columns
+                 - Rename relevant columns
+                 - Format date and anonymize account/bank
+    Author: Your Name
+    Date: 12-12-2025
+-------------------------------------------------------------------------------*/
+"""
+
+file_name_citibank = list(uploaded_citibank.keys())[0]
+df_citibank = pd.read_excel(file_name_citibank, skiprows=10, header=None)
+
+# Filter rows with dates
+date_filter = df_citibank[0].astype(str).str.contains('/', na=False) & df_citibank[1].astype(str).str.contains('/', na=False)
+df_citibank = df_citibank[date_filter]
+
+# Remove unnecessary columns
+cols_to_drop = [0, 2, 3, 4, 7, 8, 9, 10, 11, 12]
+df_citibank.drop(columns=cols_to_drop, inplace=True, errors='ignore')
+
+# Rename relevant columns
+df_citibank.rename(columns={1: 'FECHA', 5: 'DESCRIPCIÓN', 6: 'VALOR'}, inplace=True)
+df_citibank['FECHA'] = pd.to_datetime(df_citibank['FECHA'], errors='coerce')
+df_citibank['CUENTA'] = '36279XXX'
+df_citibank['BANCO'] = 'CITIXXX'
+df_citibank = df_citibank[['CUENTA', 'FECHA', 'VALOR', 'DESCRIPCIÓN', 'BANCO']]
+
+
+
+# ==============================
+# ====== LIBRO DIARIO ==========
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    LIBRO DIARIO
+    ------------
+    Description: Process main company ledger:
+                 - Skip initial header rows
+                 - Drop unnecessary columns
+                 - Rename relevant columns
+                 - Format date column consistently
+    Author: Your Name
+    Date: 12-12-2025
+-------------------------------------------------------------------------------*/
+"""
+file_name_libro = list(uploaded_libro.keys())[0]
+df_libro = pd.read_excel(file_name_libro, header=None).iloc[2:]  # skip first 2 rows
+df_libro.columns = [f'col{i+1}' for i in range(df_libro.shape[1])]
+
+# Drop unwanted columns
+cols_to_drop = ['col2', 'col3', 'col5', 'col12', 'col13', 'col14', 'col15', 'col16']
+df_libro.drop(columns=cols_to_drop, inplace=True, errors='ignore')
+
+# Rename remaining columns
+df_libro.columns = ['Referencia', 'Fecha', 'Descripcion', 'D/c', 'Estado', 'Tipo_cte', 'Codigo_mayor', 'Usuario', 'Valor']
+df_libro['Fecha'] = pd.to_datetime(df_libro['Fecha'], errors='coerce').dt.strftime('%Y-%m-%d')
+
+
+
+# ==============================
+# === COMBINE BANK DATA ========
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    COMBINE BANK DATA
+    -----------------
+    Description: Standardize column names for all bank DataFrames
+                 and merge them into a single DataFrame to cross-check with ledger
+    Author: Your Name
+    Date: 12-12-2025
+-------------------------------------------------------------------------------*/
+"""
+for df in [df_ahorros, df_corriente, df_occidente_clean, df_citibank]:
+    df.columns = ['Cuenta', 'Fecha', 'Valor', 'Descripción', 'Banco']
+
+df_banks_total = pd.concat([df_ahorros, df_corriente, df_occidente_clean, df_citibank], ignore_index=True)
+
+
+
+# ==============================
+# == MATCH WITH LIBRO DIARIO ===
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    MATCH WITH LIBRO DIARIO
+    -----------------------
+    Description: Match bank transactions with ledger entries:
+                 - Create columns for match status and cross-referenced info
+                 - Track which ledger rows have already been matched
+                 - Use account-to-ledger code mapping to validate matches
+    Author: Your Name
+    Date: 12-12-2025
+-------------------------------------------------------------------------------*/
+"""
+df_match = df_banks_total.copy()
+df_match['Estado'] = 'NOT MATCHED'
+df_match['Codigo_mayor_cruzado'] = ''
+df_match['Valor_cruzado'] = ''
+df_match[['Fecha_libro', 'Descripcion_libro', 'D/C_libro', 'Estado_libro', 'Tipo_ct_libro']] = ''
+
+df_libro['Cruzado'] = False
+
+# Account to main code mapping
+account_to_code = {
+    '3135609XXX': '11200515',
+    '3133258XXX': '11100510',
+    '2910153XXX': '11100515',
+    '36279XXX':   '11100510'
+}
+
+# Perform row-by-row matching
+for i, row in df_match.iterrows():
+    cuenta = row['Cuenta']
+    valor = row['Valor']
+    codigo_mayor = account_to_code.get(cuenta)
+
+    if codigo_mayor:
+        matches = df_libro[
+            (df_libro['Codigo_mayor'] == codigo_mayor) &
+            (df_libro['Valor'] == valor) &
+            (~df_libro['Cruzado'])
+        ]
+        if not matches.empty:
+            idx = matches.index[0]
+            df_libro.at[idx, 'Cruzado'] = True
+            df_match.at[i, 'Estado'] = 'MATCHED'
+            df_match.at[i, 'Codigo_mayor_cruzado'] = codigo_mayor
+            df_match.at[i, 'Valor_cruzado'] = valor
+            df_match.at[i, 'Fecha_libro'] = df_libro.at[idx, 'Fecha']
+            df_match.at[i, 'Descripcion_libro'] = df_libro.at[idx, 'Descripcion']
+            df_match.at[i, 'D/C_libro'] = df_libro.at[idx, 'D/c']
+            df_match.at[i, 'Estado_libro'] = df_libro.at[idx, 'Estado']
+            df_match.at[i, 'Tipo_ct_libro'] = df_libro.at[idx, 'Tipo_cte']
+
+
+
+
+# ==============================
+# === EXPORT FINAL RESULT ======
+# ==============================
+"""
+/*------------------------------------------------------------------------------
+    EXPORT FINAL RESULT
+    ------------------
+    Description: Export the final matched DataFrame to Excel
+                 and download it in Google Colab.
+    Author: Your Name
+    Date: 12-12-2025
+-------------------------------------------------------------------------------*/
+"""
+df_match.to_excel('matched_result.xlsx', index=False)
+files.download('matched_result.xlsx')
